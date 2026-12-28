@@ -23,8 +23,7 @@ jobs:
           TOKEN=$(curl -s -d "client_id=$TS_CLIENT_ID" -d "client_secret=$TS_CLIENT_SECRET" \
             "$TS/oauth/token" | jq -r '.access_token')
 
-          RESPONSE=$(curl -s -H "Authorization: Bearer $TOKEN" \
-            "$TS/device/$TS_DEVICE_ID")
+          RESPONSE=$(curl -s -H "Authorization: Bearer $TOKEN" "$TS/tailnet/-/devices")
 
           IS_ONLINE=$(echo "$RESPONSE" | jq -r '.connectedToControl')
           echo "TS_URL: $TS/device/$TS_DEVICE_ID"

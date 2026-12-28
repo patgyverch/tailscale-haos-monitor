@@ -4,7 +4,7 @@ on:
   schedule:
     # Prüft alle 15 Minuten
     - cron: '*/15 * * * *'
-    # Keepalive: Läuft 1x pro Monat (am 1. Tag um 03:00 Uhr)
+    # Keepalive: Läuft 1x pro Monat (am 1. um 03:00 Uhr)
     - cron: '0 3 1 * *'
   workflow_dispatch:
 
@@ -15,6 +15,8 @@ jobs:
   check-status:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: Check Tailscale Device Status
         env:
           TS_CLIENT_ID: ${{ secrets.TS_CLIENT_ID }}
@@ -23,8 +25,9 @@ jobs:
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
           TS=$(echo "aHR0cHM6Ly9hcGkudGFpbHNjYWxlLmNvbS9hcGkvdjI=" | base64 -d)
-          TG="https://api.""telegram.org"
+          TG=$(echo "aHR0cHM6Ly9hcGkudGVsZWdyYW0ub3Jn" | base64 -d)
 
+          # 1. Aktuellen Status von Tailscale holen
           TOKEN=$(curl -s --max-time 15 -d "client_id=$TS_CLIENT_ID" -d "client_secret=$TS_CLIENT_SECRET" \
             "$TS/oauth/token" | jq -r '.access_token')
 
@@ -34,27 +37,48 @@ jobs:
           DEVICE=$(echo "$RESPONSE" | jq -c '.devices[] | select(.hostname == "vanassistant")')
           IS_ONLINE=$(echo "$DEVICE" | jq -r '.connectedToControl')
 
-          echo "Status von vanassistant: connectedToControl = $IS_ONLINE"
+          # 2. Letzten gespeicherten Status lesen (Format: "online" oder "offline:YYYY-MM-DD")
+          TODAY=$(TZ="Europe/Zurich" date +%Y-%m-%d)
+          LAST_RAW=$(cat status.txt 2>/dev/null || echo "online")
+          LAST_STATE=$(echo "$LAST_RAW" | cut -d':' -f1)
+          LAST_DATE=$(echo "$LAST_RAW" | cut -d':' -f2)
 
+          echo "Aktuell: $IS_ONLINE | Vorher: $LAST_RAW | Datum: $TODAY"
+
+          NEW_STATE="$LAST_RAW"
+          MESSAGE=""
+
+          # 3. Logik: Alarm, tägliche Erinnerung oder Entwarnung
           if [ "$IS_ONLINE" != "true" ]; then
-            MESSAGE="⚠️ *ALARM:* Dein Gerät *vanassistant* (HAOS) ist im Tailscale-Netzwerk OFFLINE!"
+            if [ "$LAST_STATE" == "online" ]; then
+              MESSAGE="⚠️ *ALARM:* Dein Gerät *vanassistant* (HAOS) ist im Tailscale-Netzwerk OFFLINE!"
+              NEW_STATE="offline:$TODAY"
+            elif [ "$LAST_DATE" != "$TODAY" ]; then
+              MESSAGE="⏳ *ERINNERUNG:* Dein Gerät *vanassistant* (HAOS) ist weiterhin OFFLINE!"
+              NEW_STATE="offline:$TODAY"
+            fi
+          else
+            if [ "$LAST_STATE" == "offline" ]; then
+              MESSAGE="✅ *ENTWARNUNG:* Dein Gerät *vanassistant* (HAOS) ist wieder ONLINE!"
+              NEW_STATE="online"
+            fi
+          fi
+
+          # 4. Telegram-Nachricht senden, falls ein Ereignis eingetreten ist
+          if [ -n "$MESSAGE" ]; then
             curl -s --max-time 15 -X POST "$TG/bot$TG_BOT_TOKEN/sendMessage" \
               -d chat_id="$TG_CHAT_ID" \
               -d parse_mode="Markdown" \
               -d text="$MESSAGE"
           fi
 
-  keepalive:
-    # Läuft nur am 1. des Monats oder beim manuellen Test
-    if: github.event.schedule == '0 3 1 * *' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Keep workflow alive
-        run: |
-          date > last_keepalive.txt
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@https://github.com"
-          git add last_keepalive.txt
-          git commit -m "Keepalive update" || exit 0
-          git push
+          # 5. Neuen Status oder monatlichen Keepalive speichern
+          if [ "$NEW_STATE" != "$LAST_RAW" ] || [ "${{ github.event.schedule }}" == "0 3 1 * *" ]; then
+            echo "$NEW_STATE" > status.txt
+            date > last_keepalive.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "bot@example.com"
+            git add status.txt last_keepalive.txt
+            git commit -m "Update status: $NEW_STATE" || exit 0
+            git push
+          fi

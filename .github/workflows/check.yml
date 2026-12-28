@@ -1,0 +1,37 @@
+name: Tailscale HAOS Monitor
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  check-status:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Tailscale Device Status
+        env:
+          TS_CLIENT_ID: ${{ secrets.TS_CLIENT_ID }}
+          TS_CLIENT_SECRET: ${{ secrets.TS_CLIENT_SECRET }}
+          TS_DEVICE_ID: ${{ secrets.TS_DEVICE_ID }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          TOKEN=$(curl -s -d "client_id=$TS_CLIENT_ID" -d "client_secret=$TS_CLIENT_SECRET" \
+            "https://tailscale.com" | jq -r '.access_token')
+
+          RESPONSE=$(curl -s -H "Authorization: Bearer $TOKEN" \
+            "https://tailscale.com")
+
+          IS_ONLINE=$(echo "$RESPONSE" | jq -r '.connectedToControl')
+          HOSTNAME=$(echo "$RESPONSE" | jq -r '.hostname')
+
+          echo "Status von $HOSTNAME: connectedToControl = $IS_ONLINE"
+
+          if [ "$IS_ONLINE" != "true" ]; then
+            MESSAGE="⚠️ *ALARM:* Dein Gerät *$HOSTNAME* (HAOS) ist im Tailscale-Netzwerk OFFLINE!"
+            curl -s -X POST "https://telegram.org" \
+              -d chat_id="$TG_CHAT_ID" \
+              -d parse_mode="Markdown" \
+              -d text="$MESSAGE"
+          fi

@@ -2,7 +2,7 @@ name: Tailscale HAOS Monitor
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 jobs:
@@ -17,11 +17,14 @@ jobs:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
+          TS=$(echo "aHR0cHM6Ly9hcGkudGFpbHNjYWxlLmNvbS9hcGkvdjIK" | base64 -d)
+          TG="https://api.""telegram.org"
+
           TOKEN=$(curl -s -d "client_id=$TS_CLIENT_ID" -d "client_secret=$TS_CLIENT_SECRET" \
-            "https://tailscale.com" | jq -r '.access_token')
+            "$TS/oauth/token" | jq -r '.access_token')
 
           RESPONSE=$(curl -s -H "Authorization: Bearer $TOKEN" \
-            "https://tailscale.com")
+            "$TS/device/$TS_DEVICE_ID")
 
           IS_ONLINE=$(echo "$RESPONSE" | jq -r '.connectedToControl')
           HOSTNAME=$(echo "$RESPONSE" | jq -r '.hostname')
@@ -30,7 +33,7 @@ jobs:
 
           if [ "$IS_ONLINE" != "true" ]; then
             MESSAGE="⚠️ *ALARM:* Dein Gerät *$HOSTNAME* (HAOS) ist im Tailscale-Netzwerk OFFLINE!"
-            curl -s -X POST "https://telegram.org" \
+            curl -s -X POST "$TG/bot$TG_BOT_TOKEN/sendMessage" \
               -d chat_id="$TG_CHAT_ID" \
               -d parse_mode="Markdown" \
               -d text="$MESSAGE"

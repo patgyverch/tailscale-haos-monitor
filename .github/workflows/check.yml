@@ -27,6 +27,9 @@ jobs:
             "$TS/device/$TS_DEVICE_ID")
 
           IS_ONLINE=$(echo "$RESPONSE" | jq -r '.connectedToControl')
+          echo "TS_URL: $TS/device/$TS_DEVICE_ID"
+          echo "RAW_RESPONSE: $RESPONSE"
+
           HOSTNAME=$(echo "$RESPONSE" | jq -r '.hostname')
 
           echo "Status von $HOSTNAME: connectedToControl = $IS_ONLINE"

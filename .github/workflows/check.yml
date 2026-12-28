@@ -13,29 +13,26 @@ jobs:
         env:
           TS_CLIENT_ID: ${{ secrets.TS_CLIENT_ID }}
           TS_CLIENT_SECRET: ${{ secrets.TS_CLIENT_SECRET }}
-          TS_DEVICE_ID: ${{ secrets.TS_DEVICE_ID }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
           TS=$(echo "aHR0cHM6Ly9hcGkudGFpbHNjYWxlLmNvbS9hcGkvdjI=" | base64 -d)
           TG="https://api.""telegram.org"
 
-          TOKEN=$(curl -s -d "client_id=$TS_CLIENT_ID" -d "client_secret=$TS_CLIENT_SECRET" \
+          TOKEN=$(curl -s --max-time 15 -d "client_id=$TS_CLIENT_ID" -d "client_secret=$TS_CLIENT_SECRET" \
             "$TS/oauth/token" | jq -r '.access_token')
 
-          RESPONSE=$(curl -s -H "Authorization: Bearer $TOKEN" "$TS/tailnet/-/devices")
+          RESPONSE=$(curl -s --max-time 15 -H "Authorization: Bearer $TOKEN" \
+            "$TS/tailnet/-/devices")
 
-          IS_ONLINE=$(echo "$RESPONSE" | jq -r '.connectedToControl')
-          echo "TS_URL: $TS/device/$TS_DEVICE_ID"
-          echo "RAW_RESPONSE: $RESPONSE"
+          DEVICE=$(echo "$RESPONSE" | jq -c '.devices[] | select(.hostname == "homeassistant")')
+          IS_ONLINE=$(echo "$DEVICE" | jq -r '.connectedToControl')
 
-          HOSTNAME=$(echo "$RESPONSE" | jq -r '.hostname')
-
-          echo "Status von $HOSTNAME: connectedToControl = $IS_ONLINE"
+          echo "Status von homeassistant: connectedToControl = $IS_ONLINE"
 
           if [ "$IS_ONLINE" != "true" ]; then
-            MESSAGE="⚠️ *ALARM:* Dein Gerät *$HOSTNAME* (HAOS) ist im Tailscale-Netzwerk OFFLINE!"
-            curl -s -X POST "$TG/bot$TG_BOT_TOKEN/sendMessage" \
+            MESSAGE="⚠️ *ALARM:* Dein Gerät *homeassistant* (HAOS) ist im Tailscale-Netzwerk OFFLINE!"
+            curl -s --max-time 15 -X POST "$TG/bot$TG_BOT_TOKEN/sendMessage" \
               -d chat_id="$TG_CHAT_ID" \
               -d parse_mode="Markdown" \
               -d text="$MESSAGE"
